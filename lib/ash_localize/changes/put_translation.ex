@@ -109,8 +109,9 @@ if Code.ensure_loaded?(Localize.Translate) do
         {:ok, container, locale_id, set, removed} ->
           fields = Enum.map(changeset.resource.__trans__(:fields), &Atom.to_string/1)
 
-          {:atomic,
-           %{container => Jsonb.merge_locale(container, locale_id, set, removed, fields)}}
+          key = Translations.stored_key(locale_id)
+
+          {:atomic, %{container => Jsonb.merge_locale(container, key, set, removed, fields)}}
 
         {:error, message} ->
           {:error, InvalidArgument.exception(field: opts[:locale], message: message)}
@@ -124,13 +125,12 @@ if Code.ensure_loaded?(Localize.Translate) do
       resource = changeset.resource
       container = resource.__trans__(:container)
 
-      with {:ok, locale_id} <- Translations.locale_key(locale),
+      with {:ok, locale_id} <- Translations.locale_id(locale),
            :ok <- RuntimeLocales.check(changeset, [locale_id]),
            {:ok, values} <- translation_values(values),
            {set, removed} = split_removals(values),
            :ok <- translatable_fields(resource, removed),
-           {:ok, cast} <- cast_set(resource, container, locale_id, set) do
-        cast_values = Map.get(cast, locale_id, %{})
+           {:ok, cast_values} <- cast_set(resource, container, locale_id, set) do
         {:ok, container, locale_id, cast_values, removed ++ dropped_fields(set, cast_values)}
       end
     end
@@ -159,20 +159,21 @@ if Code.ensure_loaded?(Localize.Translate) do
 
     defp cast_set(resource, container, locale_id, set) do
       constraints = Info.attribute(resource, container).constraints
-      Translations.cast_input(%{locale_id => set}, constraints)
+      Translations.cast_locale_values(locale_id, set, constraints)
     end
 
     defp merged_translations(changeset, locale, values) do
       resource = changeset.resource
       container = resource.__trans__(:container)
 
-      with {:ok, locale_id} <- Translations.locale_key(locale),
+      with {:ok, locale_id} <- Translations.locale_id(locale),
            :ok <- RuntimeLocales.check(changeset, [locale_id]),
            {:ok, values} <- translation_values(values) do
         current = Ash.Changeset.get_attribute(changeset, container) || %{}
-        stored = translatable_values(Map.get(current, locale_id), resource)
+        stored = translatable_values(Translations.fetch_locale(current, locale_id), resource)
+        merged = Map.merge(stored, values)
 
-        {:ok, container, Map.put(current, locale_id, Map.merge(stored, values))}
+        {:ok, container, Translations.put_locale_values(current, locale_id, merged)}
       end
     end
 

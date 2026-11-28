@@ -38,11 +38,12 @@ if Code.ensure_loaded?(Localize.Translate) do
     defmodule Changed do
       @moduledoc false
 
-      # A change's new value, with the locales it leaves as they were stored. Built by
+      # A change's new value, split into the entries it changes, keyed as given, and the
+      # entries it leaves as they were stored, keyed by CLDR locale id. Built by
       # `prepare_change/3` and read only by `cast_input/2`.
-      defstruct translations: %{}, kept: []
+      defstruct translations: %{}, kept: %{}
 
-      @type t :: %__MODULE__{translations: map(), kept: [String.t()]}
+      @type t :: %__MODULE__{translations: map(), kept: %{atom() => map()}}
     end
 
     @constraints [
@@ -192,16 +193,44 @@ if Code.ensure_loaded?(Localize.Translate) do
 
     # A change re-casts the whole map, so the locales it leaves exactly as they were
     # stored are marked here and kept as they are: a row stored before a constraint, a
-    # field or the locales changed does not block writes to its other locales.
+    # field or the locales changed does not block writes to its other locales. Locales
+    # are matched by CLDR locale id, so "fr_CA" given for a stored "fr-CA" is the same
+    # locale.
     @impl Ash.Type
     def prepare_change(old, new, _constraints)
         when is_map(old) and not is_struct(old) and is_map(new) and not is_struct(new) do
-      kept = for {locale, values} <- new, Map.fetch(old, locale) == {:ok, values}, do: locale
-      {:ok, %Changed{translations: new, kept: kept}}
+      stored = by_locale_id(old)
+
+      {kept, changed} =
+        Enum.reduce(new, {%{}, %{}}, fn entry, split -> split_entry(entry, stored, split) end)
+
+      {:ok, %Changed{translations: changed, kept: kept}}
     end
 
     def prepare_change(_old, new, _constraints) do
       {:ok, new}
+    end
+
+    defp split_entry({locale, values}, stored, {kept, changed}) do
+      case unchanged_locale_id(locale, values, stored) do
+        {:ok, locale_id} -> {Map.put(kept, locale_id, values), changed}
+        _changed -> {kept, Map.put(changed, locale, values)}
+      end
+    end
+
+    # The CLDR locale id of an entry stored with exactly these values.
+    defp unchanged_locale_id(locale, values, stored) do
+      with {:ok, locale_id} <- locale_id(locale) do
+        unchanged(stored, locale_id, values)
+      end
+    end
+
+    defp unchanged(stored, locale_id, values) do
+      if Map.fetch(stored, locale_id) == {:ok, values} do
+        {:ok, locale_id}
+      else
+        :error
+      end
     end
 
     @impl Ash.Type
@@ -209,12 +238,10 @@ if Code.ensure_loaded?(Localize.Translate) do
       {:ok, nil}
     end
 
-    def cast_input(%Changed{translations: translations, kept: kept}, constraints) do
-      {kept_entries, changed_entries} = Map.split(translations, kept)
-
-      with {:ok, cast} <- cast_input(changed_entries, constraints),
-           :ok <- no_overlap(cast, kept_entries) do
-        {:ok, Map.merge(kept_entries, cast)}
+    def cast_input(%Changed{translations: changed, kept: kept}, constraints) do
+      with {:ok, cast} <- cast_by_locale_id(changed, constraints),
+           :ok <- no_overlap(cast, kept) do
+        {:ok, stored_form(Map.merge(kept, cast))}
       end
     end
 
@@ -225,17 +252,31 @@ if Code.ensure_loaded?(Localize.Translate) do
     end
 
     def cast_input(translations, constraints) when is_map(translations) do
-      Enum.reduce_while(translations, {:ok, %{}}, &reduce_locale(&1, &2, constraints))
+      with {:ok, cast} <- cast_by_locale_id(translations, constraints) do
+        {:ok, stored_form(cast)}
+      end
     end
 
     def cast_input(_value, _constraints) do
       {:error, "translations must be a map of locale to a map of field to value"}
     end
 
-    # A changed locale spelled differently from a kept one, such as "fr_CA" beside a
-    # stored "fr-CA", is the same locale given twice.
-    defp no_overlap(cast, kept_entries) do
-      case Enum.find(Map.keys(cast), &Map.has_key?(kept_entries, &1)) do
+    # Casts each locale's values, keyed by CLDR locale id. Every comparison of locales
+    # is between those ids.
+    defp cast_by_locale_id(translations, constraints) do
+      Enum.reduce_while(translations, {:ok, %{}}, &reduce_locale(&1, &2, constraints))
+    end
+
+    # The map as stored: each CLDR locale id written as the jsonb key the embedded store
+    # and the calculations read.
+    defp stored_form(by_locale_id) do
+      Map.new(by_locale_id, fn {locale_id, values} -> {stored_key(locale_id), values} end)
+    end
+
+    # A changed locale that is also a kept one, such as "fr_CA" beside a stored "fr-CA",
+    # is the same locale given twice.
+    defp no_overlap(cast, kept) do
+      case Enum.find(Map.keys(cast), &Map.has_key?(kept, &1)) do
         nil -> :ok
         locale_id -> {:error, "the locale #{locale_id} is given more than once"}
       end
@@ -249,27 +290,89 @@ if Code.ensure_loaded?(Localize.Translate) do
     end
 
     defp cast_locale_entry({locale, values}, cast, constraints) do
-      with {:ok, locale_id} <- cast_locale(locale),
-           :ok <- allowed_locale(locale_id, constraints),
+      with {:ok, locale_id} <- locale_id(locale),
            :ok <- unique_locale(cast, locale_id),
-           {:ok, values} <- cast_values(values, locale_id, constraints) do
+           {:ok, values} <- cast_locale_values(locale_id, values, constraints) do
         {:ok, put_locale(cast, locale_id, values)}
       end
     end
 
     @doc false
-    # A locale as its CLDR locale id string, the key the embedded store and the
-    # calculations read. Shared with the write changes.
-    @spec locale_key(Localize.Translate.locale() | Localize.LanguageTag.t() | nil) ::
-            {:ok, String.t()} | {:error, String.t()}
-    def locale_key(locale) do
-      cast_locale(locale)
+    # A locale validated to its CLDR locale id, the form every comparison of locales
+    # uses. Shared with the write changes.
+    @spec locale_id(Localize.Translate.locale() | Localize.LanguageTag.t() | nil) ::
+            {:ok, atom()} | {:error, String.t()}
+    def locale_id(locale) do
+      case Localize.Translate.locale_id(locale) do
+        {:ok, locale_id} -> {:ok, locale_id}
+        {:error, _exception} -> invalid_locale(locale)
+      end
     end
 
-    defp cast_locale(locale) do
+    @doc false
+    # The jsonb key a CLDR locale id is stored under. Only for writing a key or naming
+    # one in SQL; locales are never compared by it.
+    @spec stored_key(atom()) :: String.t()
+    def stored_key(locale_id) when is_atom(locale_id) do
+      Atom.to_string(locale_id)
+    end
+
+    @doc false
+    # Casts one locale's values, held to the default locale, the locale list and the
+    # fields in the constraints. Shared with the write changes.
+    @spec cast_locale_values(atom(), term(), keyword()) :: {:ok, map()} | {:error, String.t()}
+    def cast_locale_values(locale_id, values, constraints) do
+      with :ok <- allowed_locale(locale_id, constraints) do
+        cast_values(values, locale_id, constraints)
+      end
+    end
+
+    @doc false
+    # A stored map indexed by CLDR locale id. An entry whose key is not a valid locale
+    # is left out, since no locale can match it.
+    @spec by_locale_id(term()) :: %{atom() => term()}
+    def by_locale_id(translations) when is_map(translations) and not is_struct(translations) do
+      Enum.reduce(translations, %{}, fn {locale, values}, index ->
+        index_locale(index, locale, values)
+      end)
+    end
+
+    def by_locale_id(_translations) do
+      %{}
+    end
+
+    @doc false
+    # The values a stored map holds for a CLDR locale id, or `nil`.
+    @spec fetch_locale(term(), atom()) :: term()
+    def fetch_locale(translations, locale_id) do
+      translations
+      |> by_locale_id()
+      |> Map.get(locale_id)
+    end
+
+    @doc false
+    # A stored map without the entries for a CLDR locale id, however their keys are
+    # spelled.
+    @spec delete_locale(map(), atom()) :: map()
+    def delete_locale(translations, locale_id) do
+      Map.reject(translations, fn {locale, _values} ->
+        Localize.Translate.locale_id(locale) == {:ok, locale_id}
+      end)
+    end
+
+    @doc false
+    # A stored map with a CLDR locale id's entry replaced.
+    @spec put_locale_values(map(), atom(), map()) :: map()
+    def put_locale_values(translations, locale_id, values) do
+      translations
+      |> delete_locale(locale_id)
+      |> Map.put(stored_key(locale_id), values)
+    end
+
+    defp index_locale(index, locale, values) do
       case Localize.Translate.locale_id(locale) do
-        {:ok, locale_id} -> {:ok, Atom.to_string(locale_id)}
-        {:error, _exception} -> invalid_locale(locale)
+        {:ok, locale_id} -> Map.put(index, locale_id, values)
+        {:error, _exception} -> index
       end
     end
 
@@ -303,10 +406,10 @@ if Code.ensure_loaded?(Localize.Translate) do
       true
     end
 
-    # A literal locale from the constraints as a CLDR locale id string, or `nil` for a
-    # function or a value that is not a valid locale.
+    # A literal locale from the constraints as a CLDR locale id, or `nil` for a function
+    # or a value that is not a valid locale.
     defp literal_locale_id(locale) when is_atom(locale) or is_binary(locale) do
-      case cast_locale(locale) do
+      case locale_id(locale) do
         {:ok, locale_id} -> locale_id
         {:error, _message} -> nil
       end

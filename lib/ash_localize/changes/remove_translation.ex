@@ -43,10 +43,11 @@ if Code.ensure_loaded?(Localize.Translate) do
       locale = Ash.Changeset.get_argument(changeset, opts[:locale])
       container = changeset.resource.__trans__(:container)
 
-      case Translations.locale_key(locale) do
+      case Translations.locale_id(locale) do
         {:ok, locale_id} ->
           current = Ash.Changeset.get_attribute(changeset, container) || %{}
-          Ash.Changeset.change_attribute(changeset, container, Map.delete(current, locale_id))
+          remaining = Translations.delete_locale(current, locale_id)
+          Ash.Changeset.change_attribute(changeset, container, remaining)
 
         {:error, message} ->
           Ash.Changeset.add_error(changeset, field: opts[:locale], message: message)
@@ -69,9 +70,10 @@ if Code.ensure_loaded?(Localize.Translate) do
       locale = Ash.Changeset.get_argument(changeset, opts[:locale])
       container = changeset.resource.__trans__(:container)
 
-      case Translations.locale_key(locale) do
+      case Translations.locale_id(locale) do
         {:ok, locale_id} ->
-          {:atomic, %{container => Jsonb.remove_locale(container, locale_id)}}
+          key = Translations.stored_key(locale_id)
+          {:atomic, %{container => Jsonb.remove_locale(container, key)}}
 
         {:error, message} ->
           {:error, InvalidArgument.exception(field: opts[:locale], message: message)}

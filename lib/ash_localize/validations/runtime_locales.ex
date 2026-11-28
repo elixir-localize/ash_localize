@@ -16,6 +16,7 @@ if Code.ensure_loaded?(Localize.Translate) do
     use Ash.Resource.Validation
 
     alias AshLocalize.Translations.RuntimeLocales
+    alias AshLocalize.Types.Translations
 
     @impl Ash.Resource.Validation
     def init(opts) do
@@ -57,23 +58,14 @@ if Code.ensure_loaded?(Localize.Translate) do
     end
 
     # Only the locales the write adds or changes are checked, so a row stored before the
-    # rules were enforced does not block writes to its other locales.
-    defp changed_locales(translations, stored) when is_map(translations) do
-      stored = stored_translations(stored)
+    # rules were enforced does not block writes to its other locales. Locales are
+    # matched by CLDR locale id.
+    defp changed_locales(translations, stored) do
+      stored = Translations.by_locale_id(stored)
 
-      for {locale, values} <- translations, Map.fetch(stored, locale) != {:ok, values}, do: locale
-    end
-
-    defp changed_locales(_translations, _stored) do
-      []
-    end
-
-    defp stored_translations(stored) when is_map(stored) and not is_struct(stored) do
-      stored
-    end
-
-    defp stored_translations(_stored) do
-      %{}
+      for {locale_id, values} <- Translations.by_locale_id(translations),
+          Map.fetch(stored, locale_id) != {:ok, values},
+          do: locale_id
     end
   end
 end

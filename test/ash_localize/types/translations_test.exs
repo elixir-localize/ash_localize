@@ -11,6 +11,10 @@ defmodule AshLocalize.Types.TranslationsTest do
     description: [type: :string, constraints: []]
   ]
 
+  # A stored map with a key written outside Ash, spelled as the type would not write it,
+  # and one that is not a locale.
+  @stored %{"fr_CA" => %{"name" => "Photo"}, "es" => %{"name" => "Foto"}, "xx-" => %{}}
+
   defp cast(value, options \\ []) do
     constraints = Keyword.merge([fields: @fields], options)
     {:ok, constraints} = Ash.Type.init(Translations, constraints)
@@ -186,25 +190,74 @@ defmodule AshLocalize.Types.TranslationsTest do
     end
   end
 
+  describe "locale lookups in a stored map" do
+    test "by_locale_id/1 indexes by CLDR locale id and leaves out keys that are not locales" do
+      assert Translations.by_locale_id(@stored) == %{
+               "fr-CA": %{"name" => "Photo"},
+               es: %{"name" => "Foto"}
+             }
+
+      assert Translations.by_locale_id(nil) == %{}
+    end
+
+    test "fetch_locale/2 finds a locale however its key is spelled" do
+      assert Translations.fetch_locale(@stored, :"fr-CA") == %{"name" => "Photo"}
+      assert Translations.fetch_locale(@stored, :fr) == nil
+    end
+
+    test "delete_locale/2 removes every entry for the locale" do
+      assert Translations.delete_locale(@stored, :"fr-CA") == Map.delete(@stored, "fr_CA")
+    end
+
+    test "put_locale_values/3 replaces the locale's entry under its CLDR locale id" do
+      assert Translations.put_locale_values(@stored, :"fr-CA", %{"name" => "Image"}) ==
+               @stored
+               |> Map.delete("fr_CA")
+               |> Map.put("fr-CA", %{"name" => "Image"})
+    end
+  end
+
   describe "changes to stored translations" do
     test "prepare_change/3 marks the locales left as stored" do
       old = %{"es" => %{"name" => "Foto"}, "fr" => %{"name" => "Photo"}}
       new = %{"es" => %{"name" => "Foto"}, "fr" => %{"name" => "Image"}}
 
       assert Translations.prepare_change(old, new, []) ==
-               {:ok, %Changed{translations: new, kept: ["es"]}}
+               {:ok,
+                %Changed{
+                  translations: %{"fr" => %{"name" => "Image"}},
+                  kept: %{es: %{"name" => "Foto"}}
+                }}
 
       assert Translations.prepare_change(nil, new, []) == {:ok, new}
     end
 
-    test "refuses a changed locale spelled differently from a kept one" do
+    test "prepare_change/3 matches locales by CLDR locale id, not by spelling" do
+      old = %{"fr-CA" => %{"name" => "Photo"}}
+      new = %{"fr_CA" => %{"name" => "Photo"}, :es => %{"name" => "Foto"}}
+
+      assert Translations.prepare_change(old, new, []) ==
+               {:ok,
+                %Changed{
+                  translations: %{es: %{"name" => "Foto"}},
+                  kept: %{"fr-CA": %{"name" => "Photo"}}
+                }}
+    end
+
+    test "refuses a changed locale that is also a kept one, however it is spelled" do
       change = %Changed{
-        translations: %{"fr-CA" => %{"name" => "Photo"}, "fr_CA" => %{"name" => "Image"}},
-        kept: ["fr-CA"]
+        translations: %{"fr_CA" => %{"name" => "Image"}},
+        kept: %{"fr-CA": %{"name" => "Photo"}}
       }
 
       assert {:error, message} = cast(change)
       assert message =~ "the locale fr-CA is given more than once"
+    end
+
+    test "writes kept locales under their CLDR locale id" do
+      change = %Changed{translations: %{}, kept: %{"fr-CA": %{"name" => "Photo"}}}
+
+      assert cast(change) == {:ok, %{"fr-CA" => %{"name" => "Photo"}}}
     end
   end
 end

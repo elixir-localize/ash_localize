@@ -24,7 +24,7 @@ if Code.ensure_loaded?(Localize.Translate) do
     Checks the locales a change writes against a `locales` function and a
     `default_locale` function. Returns `:ok` or `{:error, message}`.
     """
-    @spec check(Ash.Changeset.t(), [String.t()]) :: :ok | {:error, String.t()}
+    @spec check(Ash.Changeset.t(), [atom()]) :: :ok | {:error, String.t()}
     def check(changeset, locale_ids) do
       with :ok <- permitted_locales(changeset, locale_ids) do
         not_default_locale(changeset, locale_ids)
@@ -52,7 +52,7 @@ if Code.ensure_loaded?(Localize.Translate) do
     defp permitted_locales(changeset, locale_ids) do
       case option(changeset.resource, :locales) do
         {module, function, arguments} ->
-          permitted = permitted_keys(apply(module, function, [changeset | arguments]))
+          permitted = permitted_locale_ids(apply(module, function, [changeset | arguments]))
           first_unpermitted(locale_ids, permitted)
 
         _literal_or_none ->
@@ -60,17 +60,17 @@ if Code.ensure_loaded?(Localize.Translate) do
       end
     end
 
-    defp permitted_keys(locales) when is_list(locales) do
-      Enum.flat_map(locales, &locale_key/1)
+    defp permitted_locale_ids(locales) when is_list(locales) do
+      Enum.flat_map(locales, &locale_id/1)
     end
 
-    defp permitted_keys(_locales) do
+    defp permitted_locale_ids(_locales) do
       []
     end
 
-    defp locale_key(locale) do
-      case Translations.locale_key(locale) do
-        {:ok, key} -> [key]
+    defp locale_id(locale) do
+      case Translations.locale_id(locale) do
+        {:ok, locale_id} -> [locale_id]
         {:error, _message} -> []
       end
     end
@@ -115,7 +115,7 @@ if Code.ensure_loaded?(Localize.Translate) do
 
       record
       |> with_tenant(changeset)
-      |> default_locale_key()
+      |> Localize.Translate.default_locale()
     end
 
     # With attribute multitenancy Ash fills the tenant attribute of a created record after
@@ -138,13 +138,6 @@ if Code.ensure_loaded?(Localize.Translate) do
     defp tenant_attribute(resource) do
       if Info.multitenancy_strategy(resource) == :attribute do
         Info.multitenancy_attribute(resource)
-      end
-    end
-
-    defp default_locale_key(record) do
-      case Localize.Translate.default_locale(record) do
-        nil -> nil
-        locale -> Atom.to_string(locale)
       end
     end
   end
