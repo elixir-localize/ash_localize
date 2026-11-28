@@ -113,7 +113,8 @@ if Code.ensure_loaded?(Localize.Translate) do
         field: attribute.name,
         container: container,
         type: attribute.type,
-        constraints: attribute.constraints || []
+        constraints: attribute.constraints || [],
+        actor_locale: Transformer.get_option(dsl, [:translations], :actor_locale)
       ]
 
       with {:ok, argument} <-

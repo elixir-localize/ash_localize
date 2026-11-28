@@ -102,7 +102,9 @@ All notable changes to this project are documented here.
   in one `jsonb` map in `localize_translate`'s embedded shape. It adds a
   validated `:translations` attribute and a `translated_<field>` expression
   calculation that follows the locale's CLDR fallback chain, and collates by the
-  locale on AshPostgres. Locales can be chosen per tenant at runtime.
+  locale on AshPostgres. Locales can be chosen per tenant at runtime. The
+  calculation resolves its locale through `AshLocalize.Context`, as the `Format*`
+  calculations do, with an `actor_locale` option for the actor arm.
   `AshLocalize.Changes.PutTranslation` and `RemoveTranslation` write one locale,
   atomically on AshPostgres. Defined when `localize_translate` is a dependency.
 

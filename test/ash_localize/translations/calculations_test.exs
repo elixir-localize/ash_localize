@@ -6,7 +6,7 @@ defmodule AshLocalize.Translations.CalculationsTest do
   require Ash.Query
 
   alias Ash.Resource.Info
-  alias AshLocalize.Test.{Media, SiteMedia}
+  alias AshLocalize.Test.{ActorLocaleMedia, Media, SiteMedia}
 
   setup do
     media =
@@ -80,7 +80,7 @@ defmodule AshLocalize.Translations.CalculationsTest do
       assert names["Photo"] == "Foto"
     end
 
-    test "takes the process locale when there is neither" do
+    test "takes the application default, not the process locale, when there is neither" do
       Localize.put_locale(:fr)
 
       names =
@@ -89,7 +89,7 @@ defmodule AshLocalize.Translations.CalculationsTest do
         |> Ash.read!()
         |> Map.new(&{&1.name, &1.translated_name})
 
-      assert names["Photo"] == "Photo FR"
+      assert names["Photo"] == "Photo"
     end
 
     test "is added for each translated attribute with the base attribute's type" do
@@ -97,6 +97,70 @@ defmodule AshLocalize.Translations.CalculationsTest do
 
       assert calculation.type == Ash.Type.String
       assert [%{name: :locale}] = calculation.arguments
+    end
+  end
+
+  describe "one locale rule with the Format* calculations" do
+    setup do
+      record =
+        ActorLocaleMedia
+        |> Ash.Changeset.for_create(:create, %{
+          name: "Photo",
+          views: 1234.5,
+          translations: %{"es" => %{"name" => "Foto"}, "fr" => %{"name" => "Photo FR"}}
+        })
+        |> Ash.create!()
+
+      [record: record]
+    end
+
+    defp read_and_format(query) do
+      query
+      |> Ash.Query.load([:translated_name, :formatted_views])
+      |> Ash.read_one!()
+      |> Map.take([:translated_name, :formatted_views])
+    end
+
+    defp formatted(number, locale) do
+      {:ok, string} = Localize.Number.to_string(number, locale: locale)
+      string
+    end
+
+    test "both take the query's :locale context" do
+      result =
+        ActorLocaleMedia
+        |> Ash.Query.set_context(%{locale: "fr"})
+        |> read_and_format()
+
+      assert result == %{translated_name: "Photo FR", formatted_views: formatted(1234.5, :fr)}
+    end
+
+    test "both take the actor's locale when actor_locale is set" do
+      result =
+        ActorLocaleMedia
+        |> Ash.Query.for_read(:read, %{}, actor: %{lang: "es"})
+        |> read_and_format()
+
+      assert result == %{translated_name: "Foto", formatted_views: formatted(1234.5, :es)}
+    end
+
+    test "the query's context wins over the actor" do
+      result =
+        ActorLocaleMedia
+        |> Ash.Query.for_read(:read, %{}, actor: %{lang: "es"})
+        |> Ash.Query.set_context(%{locale: "fr"})
+        |> read_and_format()
+
+      assert result == %{translated_name: "Photo FR", formatted_views: formatted(1234.5, :fr)}
+    end
+
+    test "both ignore the process locale and take the application default" do
+      Localize.put_locale(:fr)
+
+      assert read_and_format(ActorLocaleMedia) == %{
+               translated_name: "Photo",
+               formatted_views: formatted(1234.5, :en)
+             }
     end
   end
 

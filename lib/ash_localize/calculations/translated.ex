@@ -8,8 +8,13 @@ if Code.ensure_loaded?(Localize.Translate) do
     that supports expressions, such as AshPostgres, runs it in SQL; the ETS data layer
     runs the same expression in memory.
 
-    The locale is, in order, the calculation's `:locale` argument, the query's
-    `:locale` context, and `Localize.get_locale/0`. It is expanded into its CLDR
+    The locale is resolved by `AshLocalize.Context.from_calculation/2`, the rule the
+    `Format*` calculations follow, so one query reads and formats in the same locale:
+    the calculation's `:locale` argument, the query's `:locale` context, the actor's
+    locale when the resource's `translations` section sets `actor_locale`, and
+    `AshLocalize.default_locale/0`. The process locale set by `Localize.put_locale/1`
+    is not read; copy it into the query's context upstream. When no locale resolves,
+    the value is the base attribute. The locale is expanded into its CLDR
     fallback chain with `Localize.Translate.locale_chain/2`, filtered to the
     resource's literal `locales` when it has them, with the default locale kept, as
     `Localize.Translate.translate/3` filters it. The default locale is the query's
@@ -63,7 +68,7 @@ if Code.ensure_loaded?(Localize.Translate) do
       container = Keyword.fetch!(opts, :container)
       source_context = context.source_context || %{}
 
-      locale = requested_locale(context.arguments, source_context)
+      locale = requested_locale(context, Keyword.get(opts, :actor_locale))
       default_locale = query_default_locale(resource, source_context, context.tenant)
 
       chain =
@@ -131,9 +136,13 @@ if Code.ensure_loaded?(Localize.Translate) do
       )
     end
 
-    defp requested_locale(arguments, source_context) do
-      Map.get(arguments || %{}, :locale) || Map.get(source_context, :locale) ||
-        Localize.get_locale()
+    # The one locale rule, shared with the `Format*` calculations. With no locale at
+    # all the chain is empty, so the value is the base attribute.
+    defp requested_locale(context, actor_locale) do
+      case AshLocalize.Context.from_calculation(context, actor_locale: actor_locale) do
+        {:ok, locale} -> locale
+        {:error, :no_locale} -> nil
+      end
     end
 
     defp query_default_locale(resource, source_context, tenant) do

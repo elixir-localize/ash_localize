@@ -161,6 +161,10 @@ Set the application default once. Set per-request locale via plug into
 `Ash.Context`, not into the process dictionary — the process-dict route is
 deliberately excluded so the resolution chain stays predictable.
 
+The `translated_<field>` calculations of `AshLocalize.Translations` follow
+the same chain, so translated and formatted values agree. Their actor arm is
+the `actor_locale` option of the `translations` section.
+
 ## Installation
 
 `mix igniter.install ash_localize` configures the default locale, registers

@@ -160,17 +160,36 @@ iex> MyApp.Media.Category
 
 `es-419` has no translation of its own, so the chain moves on to `es`. A locale with no
 translation, one the resource does not hold, or one that is not valid, reads the base
-attribute. Without a `:locale` argument the calculation takes the query's `:locale`
-context, then the process locale from `Localize.get_locale/0`, which a plug such as
-`Localize.Plug.PutLocale` sets from the request:
+attribute.
+
+Without a `:locale` argument the calculation resolves its locale by the rule every
+AshLocalize calculation follows, `AshLocalize.Context`: the query's `:locale` context,
+then the actor's locale when the `translations` section sets `actor_locale`, then
+`AshLocalize.default_locale/0`. The `Format*` calculations follow the same rule, so a
+translated name and a formatted price loaded by one query are in the same locale. The
+process locale set by `Localize.put_locale/1`, which a plug such as
+`Localize.Plug.PutLocale` sets from the request, is not read: calculations may run in
+other processes, where it would not be set. Copy it into the query's context instead:
 
 ```elixir
 iex> Localize.put_locale(:fr)
 iex> MyApp.Media.Category
+...> |> Ash.Query.set_context(%{locale: Localize.get_locale()})
 ...> |> Ash.Query.load(:translated_name)
 ...> |> Ash.read_one!()
 ...> |> Map.fetch!(:translated_name)
 "Paysage"
+```
+
+A resource whose readers carry their language can take it from the actor instead, for
+its translated values and, given the same extractor, its formatted ones:
+
+```elixir
+translations do
+  translates [:name]
+  default_locale :en
+  actor_locale {MyApp.Accounts, :locale_of}
+end
 ```
 
 The calculation is an expression, so it filters and sorts too, and AshPostgres runs it

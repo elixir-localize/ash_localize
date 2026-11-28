@@ -45,6 +45,14 @@ if Code.ensure_loaded?(Localize.Translate) do
           doc:
             "The locales a record may hold translations for: a list, or a `{module, function, args}` " <>
               "called with the changeset. Leaving it out allows any valid locale."
+        ],
+        actor_locale: [
+          type: {:or, [{:fun, 1}, {:tuple, [:atom, :atom]}]},
+          doc:
+            "An actor-locale extractor for the `translated_<field>` calculations, a one-arity " <>
+              "function or a `{module, function}` pair, as for `AshLocalize.Context.locale/2`. " <>
+              "Give the `Format*` calculations of the resource the same one, so they read and " <>
+              "format in the same locale."
         ]
       ]
     }
@@ -93,9 +101,13 @@ if Code.ensure_loaded?(Localize.Translate) do
         |> Ash.Query.load(translated_name: %{locale: "fr"})
         |> Ash.read!()
 
-    Without a `:locale` argument the calculation takes the query's `:locale` context,
-    then `Localize.get_locale/0`. On AshPostgres a string value takes the ICU
-    collation of that locale, so it sorts and compares in the reader's order.
+    The calculation resolves its locale by the rule every AshLocalize calculation
+    follows, `AshLocalize.Context`: the `:locale` argument, the query's `:locale`
+    context, the actor's locale when `actor_locale` is set, then
+    `AshLocalize.default_locale/0`. The process locale is not read, so a translated
+    value and a formatted one in the same query are always in the same locale. On
+    AshPostgres a string value takes the ICU collation of that locale, so it sorts and
+    compares in the reader's order.
 
     `locales` and `default_locale` can be functions, for a resource whose languages are
     chosen per tenant. `locales` is called with the changeset and `default_locale` with

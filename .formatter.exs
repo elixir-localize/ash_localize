@@ -1,6 +1,7 @@
 # The `translations` DSL of `AshLocalize.Translations`, exported so a consuming
 # project that imports this one's formatter writes it without parentheses.
 locals_without_parens = [
+  actor_locale: 1,
   container: 1,
   default_locale: 1,
   locales: 1,

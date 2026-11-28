@@ -13,6 +13,7 @@ defmodule AshLocalize.Test.Domain do
     resource AshLocalize.Test.EtsWord
     resource AshLocalize.Test.Booking
     resource AshLocalize.Test.Media
+    resource AshLocalize.Test.ActorLocaleMedia
     resource AshLocalize.Test.Category
     resource AshLocalize.Test.SiteMedia
     resource AshLocalize.Test.TenantMedia
