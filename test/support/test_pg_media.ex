@@ -35,5 +35,11 @@ defmodule AshLocalize.Test.PgMedia do
       argument :locale, :string, allow_nil?: false
       change AshLocalize.Changes.RemoveTranslation
     end
+
+    update :rebase_translations do
+      argument :from, :string, allow_nil?: false
+      change AshLocalize.Changes.RebaseTranslations
+      require_atomic? false
+    end
   end
 end

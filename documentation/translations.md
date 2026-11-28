@@ -317,8 +317,33 @@ have, so `PutTranslation` runs in Elixir for such a resource and its action need
 `require_atomic? false`.
 
 Changing a site's default language later leaves its base columns in the old language.
-Moving the text between the base columns and the translations is a migration for your
-application to write.
+`AshLocalize.Changes.RebaseTranslations` moves the text: the base value of each
+translated attribute goes into the old default's translations, and the new default's
+translation, where there is one, comes out of the translations into the base attribute.
+An attribute with no translation in the new default keeps its base value, so every
+reader sees what they saw before. Give the action the old default as its argument:
+
+```elixir
+update :rebase_translations do
+  argument :from, :string, allow_nil?: false
+  change AshLocalize.Changes.RebaseTranslations
+  require_atomic? false
+end
+```
+
+The new default is what `default_locale` answers for the record, so change the site's
+languages first, then rebase every record of the site in one bulk update:
+
+```elixir
+Ash.bulk_update!(MyApp.Media.Item, :rebase_translations, %{from: "en"},
+  tenant: site.id,
+  strategy: [:stream]
+)
+```
+
+The old default's text is written as a translation, so the old default must still be
+one of the site's locales when the rebase runs. Remove it afterwards, if the site drops
+it, with `RemoveTranslation`.
 
 ## Step 6 — Field policies and selected attributes
 
@@ -358,6 +383,7 @@ translated value in a query.
 | Whole-map writes | Validated, any action | Validated, any action |
 | `PutTranslation` and `RemoveTranslation` | Atomic | `require_atomic? false` |
 | A function `default_locale` | `PutTranslation` needs `require_atomic? false` | `require_atomic? false` |
+| `RebaseTranslations` | `require_atomic? false` | `require_atomic? false` |
 
 ## Where to next
 

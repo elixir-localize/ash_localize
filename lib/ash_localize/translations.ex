@@ -130,7 +130,8 @@ if Code.ensure_loaded?(Localize.Translate) do
     database, which needs the `"ash-functions"` extension in the repo's
     `installed_extensions`, as AshPostgres sets up by default. On other data layers,
     and for a resource whose `default_locale` is a function, they run in Elixir and the
-    action needs `require_atomic? false`.
+    action needs `require_atomic? false`. `AshLocalize.Changes.RebaseTranslations`
+    moves a record's text onto a new default locale, when the default changes.
 
     ## DSL
 

@@ -189,3 +189,4 @@ config.
 | Store a `Localize.Duration` (AshPostgres) | `AshLocalize.Types.Duration` |
 | Translate attributes into other languages | `AshLocalize.Translations` extension |
 | Write or remove one locale's translations | `AshLocalize.Changes.PutTranslation` / `RemoveTranslation` |
+| Move a record's text onto a new default locale | `AshLocalize.Changes.RebaseTranslations` |

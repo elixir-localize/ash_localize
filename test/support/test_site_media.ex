@@ -40,6 +40,15 @@ defmodule AshLocalize.Test.SiteMedia do
       change AshLocalize.Changes.RemoveTranslation
       require_atomic? false
     end
+
+    # A site that changes its language rebases its records in the same action, so the
+    # default locale function already answers the new language.
+    update :rebase_translations do
+      accept [:site_locale]
+      argument :from, :string, allow_nil?: false
+      change AshLocalize.Changes.RebaseTranslations
+      require_atomic? false
+    end
   end
 
   def site_locale(%{site_locale: locale}) do

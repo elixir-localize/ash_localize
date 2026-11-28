@@ -97,7 +97,7 @@ if Code.ensure_loaded?(Localize.Translate) do
     end
 
     defp check_default_locale(changeset, locale_ids) do
-      default = record_default_locale(changeset)
+      default = default_locale(changeset)
 
       if is_nil(default) or default not in locale_ids do
         :ok
@@ -106,7 +106,13 @@ if Code.ensure_loaded?(Localize.Translate) do
       end
     end
 
-    defp record_default_locale(changeset) do
+    @doc """
+    Returns the record's default locale, as the change leaves it, as a CLDR locale id,
+    or `nil`. A `default_locale` function is called with the record, holding the
+    changeset's tenant when the tenant attribute is still empty.
+    """
+    @spec default_locale(Ash.Changeset.t()) :: atom() | nil
+    def default_locale(changeset) do
       record =
         case Ash.Changeset.apply_attributes(changeset) do
           {:ok, record} -> record

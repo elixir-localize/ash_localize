@@ -108,6 +108,10 @@ All notable changes to this project are documented here.
   `AshLocalize.Changes.PutTranslation` and `RemoveTranslation` write one locale,
   atomically on AshPostgres. Defined when `localize_translate` is a dependency.
 
+- `AshLocalize.Changes.RebaseTranslations` — moves a record's text onto a new
+  default locale: the base values into the old default's translations, and the new
+  default's translations into the base attributes.
+
 ### Changed
 
 - The eleven built-in code and quantity types are rewritten onto the new macros,

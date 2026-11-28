@@ -41,5 +41,11 @@ defmodule AshLocalize.Test.Media do
       change AshLocalize.Changes.RemoveTranslation
       require_atomic? false
     end
+
+    update :rebase_translations do
+      argument :from, :string, allow_nil?: false
+      change AshLocalize.Changes.RebaseTranslations
+      require_atomic? false
+    end
   end
 end

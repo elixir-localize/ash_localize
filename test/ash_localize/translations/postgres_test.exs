@@ -330,5 +330,23 @@ defmodule AshLocalize.Translations.PostgresTest do
 
       assert translated_names("fr-CA")["Audio"] == "Audio FR"
     end
+
+    test "RebaseTranslations writes the old default's text through jsonb", %{
+      media: [photo | _rest]
+    } do
+      # Written when the default was French, so the base text replaces the stale "fr"
+      # translation; there is no English translation to move into the base.
+      {:ok, rebased} =
+        photo
+        |> Ash.Changeset.for_update(:rebase_translations, %{from: "fr"})
+        |> Ash.update()
+
+      assert Ash.get!(PgMedia, rebased.id).translations == %{
+               "es" => %{"name" => "Foto"},
+               "fr" => %{"name" => "Photo"}
+             }
+
+      assert translated_names("fr")["Photo"] == "Photo"
+    end
   end
 end
