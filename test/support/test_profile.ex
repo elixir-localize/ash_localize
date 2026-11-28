@@ -55,7 +55,7 @@ defmodule AshLocalize.Test.Profile do
 
   actions do
     default_accept :*
-    defaults [:create, :read]
+    defaults [:create, :read, :update]
   end
 
   calculations do
