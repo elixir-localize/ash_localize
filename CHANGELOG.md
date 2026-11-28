@@ -114,6 +114,9 @@ All notable changes to this project are documented here.
   `AshLocalize.Changes.PutTranslation` and `RemoveTranslation` write one locale,
   atomically on AshPostgres. Defined when `localize_translate` is a dependency.
 
+- `tenants` option in the `translations` section — a read without a tenant reads each
+  row of an attribute-multitenant resource in its own tenant's default locale, in SQL.
+
 - `AshLocalize.Calculations.Collated` — sorts and compares a string attribute by the
   ICU collation of a locale on AshPostgres, without registering `collate/2`.
 

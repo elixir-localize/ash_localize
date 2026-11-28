@@ -15,6 +15,10 @@ defmodule AshLocalize.Test.Sites do
     nil
   end
 
+  def tenants do
+    Map.keys(@sites)
+  end
+
   def locales(%Ash.Changeset{tenant: tenant}) do
     get_in(@sites, [tenant, :locales]) || []
   end

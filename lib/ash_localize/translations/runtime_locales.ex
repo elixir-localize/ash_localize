@@ -35,7 +35,7 @@ if Code.ensure_loaded?(Localize.Translate) do
     # A `translations` option as written. Read through Spark rather than the generated
     # `AshLocalize.Translations.Info` functions, whose specs type an `:mfa` option's
     # arguments as an arity, so dialyzer would rule out the function form.
-    @spec option(Ash.Resource.t(), :locales | :default_locale) :: term()
+    @spec option(Ash.Resource.t(), :locales | :default_locale | :tenants) :: term()
     def option(resource, name) do
       Extension.get_opt(resource, [:translations], name, nil)
     end

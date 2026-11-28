@@ -1,6 +1,8 @@
 defmodule AshLocalize.Translations.TenantTest do
   use AshLocalize.Test.DataCase, async: true
 
+  require Ash.Query
+
   alias AshLocalize.Test.{Repo, TenantMedia}
 
   defp create(site, attributes) do
@@ -109,6 +111,63 @@ defmodule AshLocalize.Translations.TenantTest do
 
       assert translated_name("fr-site", "fr") == "Bonjour"
       assert Localize.Translate.translate(record, :name, "fr") == "Bonjour"
+    end
+  end
+
+  describe "a read without a tenant" do
+    setup do
+      {:ok, _media} =
+        create("fr-site", %{name: "Bonjour", translations: %{"en" => %{"name" => "Hello"}}})
+
+      {:ok, _media} =
+        create("en-site", %{name: "Hello", translations: %{"es" => %{"name" => "Hola"}}})
+
+      :ok
+    end
+
+    defp every_site(locale) do
+      TenantMedia
+      |> Ash.Query.for_read(:every_site)
+      |> Ash.Query.set_context(%{locale: locale})
+    end
+
+    defp names_by_site(query) do
+      query
+      |> Ash.Query.load(:translated_name)
+      |> Ash.read!()
+      |> Map.new(&{&1.site_id, &1.translated_name})
+    end
+
+    test "reads each row in the default locale of its own tenant" do
+      # French first: the French site's base text is French, so it is read before
+      # its English translation; the English site has no French and reads its base.
+      assert names_by_site(every_site([:fr, :en])) == %{
+               "fr-site" => "Bonjour",
+               "en-site" => "Hello"
+             }
+
+      assert names_by_site(every_site("es")) == %{"fr-site" => "Bonjour", "en-site" => "Hola"}
+      assert names_by_site(every_site("en")) == %{"fr-site" => "Hello", "en-site" => "Hello"}
+    end
+
+    test "filters and sorts by the value read in each row's default" do
+      sites =
+        [:fr, :en]
+        |> every_site()
+        |> Ash.Query.filter(translated_name == "Bonjour")
+        |> Ash.read!()
+        |> Enum.map(& &1.site_id)
+
+      assert sites == ["fr-site"]
+
+      sorted =
+        [:fr, :en]
+        |> every_site()
+        |> Ash.Query.sort(:translated_name)
+        |> Ash.read!()
+        |> Enum.map(& &1.name)
+
+      assert sorted == ["Bonjour", "Hello"]
     end
   end
 end

@@ -312,6 +312,25 @@ MyApp.Media.Item
 |> Ash.read!()
 ```
 
+A read with no tenant, such as an administrator's listing that bypasses multitenancy,
+spans sites with different defaults, and no one record holds them. Give the
+`translations` section a `tenants` function returning the values the tenant attribute
+takes, and each row is read in its own site's default, resolved by the same
+`default_locale` function:
+
+```elixir
+translations do
+  translates [:name]
+  default_locale {MyApp.Sites, :default_locale, []}
+  locales {MyApp.Sites, :locales, []}
+  tenants {MyApp.Sites, :site_ids, []}
+end
+```
+
+The calculation then branches on the tenant attribute, one branch per distinct default
+locale, so it still filters and sorts in SQL. A row whose tenant the function does not
+return is read with no default locale.
+
 A default locale that is a function needs the record, which an atomic update may not
 have, so `PutTranslation` runs in Elixir for such a resource and its action needs
 `require_atomic? false`.

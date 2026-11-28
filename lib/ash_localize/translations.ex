@@ -46,6 +46,14 @@ if Code.ensure_loaded?(Localize.Translate) do
             "The locales a record may hold translations for: a list, or a `{module, function, args}` " <>
               "called with the changeset. Leaving it out allows any valid locale."
         ],
+        tenants: [
+          type: :mfa,
+          doc:
+            "For a resource with attribute multitenancy and a `default_locale` function: a " <>
+              "`{module, function, args}` returning the values its tenant attribute takes. A " <>
+              "read without a tenant, such as one that bypasses multitenancy, resolves each " <>
+              "tenant's default locale from it, so each row is read in its own tenant's default."
+        ],
         actor_locale: [
           type: {:or, [{:fun, 1}, {:tuple, [:atom, :atom]}]},
           doc:
@@ -114,7 +122,9 @@ if Code.ensure_loaded?(Localize.Translate) do
     the record; with attribute multitenancy a query calls `default_locale` with a record
     holding just the tenant, so the function should read nothing but the tenant
     attribute. Without attribute multitenancy a query calls it with `nil`, and takes the
-    default from its `:default_locale` context instead. Every write is held to them, whether it sets the whole
+    default from its `:default_locale` context instead. A read with no tenant, such as one
+    that bypasses multitenancy, reads each row in its own tenant's default when the
+    section has a `tenants` function. Every write is held to them, whether it sets the whole
     attribute or one locale, through `AshLocalize.Validations.RuntimeLocales`
     and the write changes.
 

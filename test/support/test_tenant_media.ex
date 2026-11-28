@@ -21,6 +21,7 @@ defmodule AshLocalize.Test.TenantMedia do
     translates [:name]
     default_locale {AshLocalize.Test.Sites, :default_locale, []}
     locales {AshLocalize.Test.Sites, :locales, []}
+    tenants {AshLocalize.Test.Sites, :tenants, []}
   end
 
   attributes do
@@ -31,6 +32,11 @@ defmodule AshLocalize.Test.TenantMedia do
 
   actions do
     defaults [:read, create: [:name, :translations], update: [:translations]]
+
+    # Every site's rows at once, as an administrator's listing reads them.
+    read :every_site do
+      multitenancy :bypass
+    end
 
     update :put_translation do
       argument :locale, :string, allow_nil?: false

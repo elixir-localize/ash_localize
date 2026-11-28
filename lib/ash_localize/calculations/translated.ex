@@ -23,6 +23,13 @@ if Code.ensure_loaded?(Localize.Translate) do
     holding just the tenant, when the resource uses attribute multitenancy and the query
     has a tenant, and with `nil` otherwise.
 
+    A read without a tenant, such as one that bypasses multitenancy, spans tenants with
+    different defaults. When the resource's `translations` section has a `tenants`
+    function, the default of each tenant it returns is resolved as for a query with
+    that tenant, and each row is read in the default of its own tenant attribute: the
+    expression has a branch per distinct default locale, so it still filters and sorts
+    in SQL. A row whose tenant is not listed is read with no default locale.
+
     The value is the first locale in the chain with a value: the base attribute for
     the default locale, the locale's translation otherwise. A `nil` value counts as
     missing, and the base attribute is the value when no locale has one, which is the
@@ -44,6 +51,7 @@ if Code.ensure_loaded?(Localize.Translate) do
     import Ash.Expr
 
     alias Ash.Resource.Info
+    alias AshLocalize.Translations.RuntimeLocales
 
     # `AshLocalize.Expressions.Collate` is defined only when both of its dependencies
     # are, so the collated clause of `collate/3` is too. The check is on the
@@ -68,31 +76,69 @@ if Code.ensure_loaded?(Localize.Translate) do
       container = Keyword.fetch!(opts, :container)
       source_context = context.source_context || %{}
 
-      locale = requested_locale(context, Keyword.get(opts, :actor_locale))
-      default_locale = query_default_locale(resource, source_context, context.tenant)
+      type = Keyword.get(opts, :type, :string)
 
+      read = %{
+        resource: resource,
+        field: field,
+        container: container,
+        cast: {type, Keyword.get(opts, :constraints, [])},
+        locale: requested_locale(context, Keyword.get(opts, :actor_locale))
+      }
+
+      target = collation_target(resource, type)
+
+      case query_default_locales(resource, source_context, context.tenant) do
+        {:default, default_locale} ->
+          {value, chain} = read_in(read, default_locale)
+          collate(value, target, [read.locale | chain] ++ List.wrap(default_locale))
+
+        {:per_tenant, attribute, groups} ->
+          {value, chain} = read_per_tenant(read, attribute, groups)
+          collate(value, target, [read.locale | chain])
+      end
+    end
+
+    # The value read in the requested locale for rows whose default locale is
+    # `default_locale`, and the chain it walks.
+    defp read_in(read, default_locale) do
       chain =
-        Localize.Translate.locale_chain(locale,
-          supported: resource.__trans__(:locales),
+        Localize.Translate.locale_chain(read.locale,
+          supported: read.resource.__trans__(:locales),
           default_locale: default_locale
         )
-
-      type = Keyword.get(opts, :type, :string)
-      cast = {type, Keyword.get(opts, :constraints, [])}
 
       value =
         chain
         |> Enum.reverse()
-        |> Enum.reduce(expr(^ref(field)), fn locale_id, fallback ->
-          value = locale_value(locale_id, default_locale, field, container, cast)
+        |> Enum.reduce(expr(^ref(read.field)), fn locale_id, fallback ->
+          value = locale_value(locale_id, default_locale, read.field, read.container, read.cast)
           first_present(value, fallback)
         end)
 
-      collate(
-        value,
-        collation_target(resource, type),
-        [locale | chain] ++ List.wrap(default_locale)
-      )
+      {value, chain}
+    end
+
+    # A read without a tenant spans tenants, each with its own default locale. A branch
+    # per default locale reads the rows of the tenants that have it; a row of any other
+    # tenant is read with no default.
+    defp read_per_tenant(read, attribute, groups) do
+      {fallback, chain} = read_in(read, nil)
+
+      value =
+        Enum.reduce(groups, fallback, fn {default_locale, tenants}, otherwise ->
+          {value, _chain} = read_in(read, default_locale)
+
+          expr(
+            if ^ref(attribute) in ^tenants do
+              ^value
+            else
+              ^otherwise
+            end
+          )
+        end)
+
+      {value, chain}
     end
 
     # A string read by AshPostgres takes the ICU collation of the requested
@@ -145,10 +191,48 @@ if Code.ensure_loaded?(Localize.Translate) do
       end
     end
 
-    defp query_default_locale(resource, source_context, tenant) do
+    defp query_default_locales(resource, source_context, tenant) do
       case Map.fetch(source_context, :default_locale) do
-        {:ok, locale} -> context_default_locale(locale)
-        :error -> Localize.Translate.default_locale(default_locale_subject(resource, tenant))
+        {:ok, locale} -> {:default, context_default_locale(locale)}
+        :error -> resource_default_locales(resource, tenant)
+      end
+    end
+
+    defp resource_default_locales(resource, nil) do
+      case tenant_default_locales(resource) do
+        {:ok, attribute, groups} -> {:per_tenant, attribute, groups}
+        _none -> {:default, Localize.Translate.default_locale(resource)}
+      end
+    end
+
+    defp resource_default_locales(resource, tenant) do
+      {:default, Localize.Translate.default_locale(default_locale_subject(resource, tenant))}
+    end
+
+    # With attribute multitenancy and a `tenants` function, each tenant's default locale
+    # is resolved as for a query with that tenant, and the tenants are grouped by it.
+    defp tenant_default_locales(resource) do
+      with :attribute <- Info.multitenancy_strategy(resource),
+           {module, function, arguments} <- RuntimeLocales.option(resource, :tenants) do
+        attribute = Info.multitenancy_attribute(resource)
+        tenants = List.wrap(apply(module, function, arguments))
+        {:ok, attribute, group_by_default_locale(resource, attribute, tenants)}
+      end
+    end
+
+    defp group_by_default_locale(resource, attribute, tenants) do
+      tenants
+      |> Enum.flat_map(&tenant_default_locale(resource, attribute, &1))
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+      |> Enum.sort()
+    end
+
+    defp tenant_default_locale(resource, attribute, tenant) do
+      record = struct(resource, [{attribute, tenant}])
+
+      case Localize.Translate.default_locale(record) do
+        nil -> []
+        locale_id -> [{locale_id, tenant}]
       end
     end
 
@@ -156,10 +240,6 @@ if Code.ensure_loaded?(Localize.Translate) do
     # record, so a function default is called with a record that holds just the tenant,
     # and the same function serves records and queries. Otherwise it is called with
     # `nil`, through the resource module.
-    defp default_locale_subject(resource, nil) do
-      resource
-    end
-
     defp default_locale_subject(resource, tenant) do
       case Info.multitenancy_strategy(resource) do
         :attribute ->

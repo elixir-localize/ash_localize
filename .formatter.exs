@@ -5,6 +5,7 @@ locals_without_parens = [
   container: 1,
   default_locale: 1,
   locales: 1,
+  tenants: 1,
   translates: 1
 ]
 
