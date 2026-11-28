@@ -5,7 +5,8 @@ itself, and compile in only when your application declares both `ash_postgres` a
 `localize_sql`:
 
 - `collate/2`, an expression that sorts and compares text by the rules of a
-  locale.
+  locale, and `AshLocalize.Calculations.Collated`, a calculation that does the same
+  without configuration.
 - `AshLocalize.Types.Duration`, a `Localize.Duration` stored in an `interval`
   column.
 
@@ -63,6 +64,36 @@ other collation without saying so.
 
 To build the expression yourself, in a calculation for example, use
 `AshLocalize.Expressions.Collate.collated/2`.
+
+## A collated sort without configuration
+
+Registering `collate/2` is the host application's business, so a library built on Ash
+cannot rely on it. `AshLocalize.Calculations.Collated` writes the same SQL from a
+calculation, and needs no configuration:
+
+```elixir
+calculations do
+  calculate :collated_name, :string, {AshLocalize.Calculations.Collated, field: :name} do
+    argument :locale, :string, allow_nil?: true
+  end
+end
+```
+
+```elixir
+MyApp.Media
+|> Ash.Query.sort(collated_name: {%{locale: "sv"}, :asc})
+|> Ash.Query.filter(collated_name(locale: "sv") > "Z")
+|> Ash.read!()
+```
+
+Without a `:locale` argument it takes the locale by the rule every AshLocalize
+calculation follows, `AshLocalize.Context`: the query's `:locale` context, the actor's
+locale when the `:actor_locale` option is given, then the application default. A
+locale that is not valid fails the read, as it does for `collate/2`.
+
+Ash does not tell a calculation which data layer runs it, so unlike `collate/2` it
+cannot refuse another one. Declare it only on an AshPostgres resource: a data layer
+that evaluates expressions in Elixir, such as ETS, reads its value as `nil`.
 
 ## Durations
 

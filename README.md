@@ -324,7 +324,7 @@ declares the upstream package, so declaring nothing costs nothing:
 | `localize_person_names` | `:person_name` |
 | `localize_phone_number` | `:phone_number` (libphonenumber) |
 | `localize_address` | `:postal_address` (libpostal) |
-| `ash_postgres` and `localize_sql` | `collate/2` and `AshLocalize.Types.Duration` — see [PostgreSQL](documentation/postgres.md) |
+| `ash_postgres` and `localize_sql` | `collate/2`, `AshLocalize.Calculations.Collated` and `AshLocalize.Types.Duration` — see [PostgreSQL](documentation/postgres.md) |
 | `localize_translate` | `AshLocalize.Translations` — see [Translations](documentation/translations.md) |
 
 Planned, and not yet built: `ash_phoenix` + `localize_web` for the locale plug and

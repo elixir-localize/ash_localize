@@ -16,6 +16,12 @@ defmodule AshLocalize.Test.Word do
     attribute :name, :string, public?: true
   end
 
+  calculations do
+    calculate :collated_name, :string, {AshLocalize.Calculations.Collated, field: :name} do
+      argument :locale, :string, allow_nil?: true
+    end
+  end
+
   actions do
     defaults [:read, create: [:name]]
   end
