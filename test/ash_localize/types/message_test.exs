@@ -76,6 +76,47 @@ defmodule AshLocalize.Types.MessageTest do
     end
   end
 
+  describe "legacy placeholders" do
+    test "rejects a Gettext %{name} placeholder by default" do
+      assert Message.cast_input("Hello %{name}", []) ==
+               {:error,
+                message: "uses the legacy placeholder %{placeholder}; write a variable as {$name}",
+                placeholder: "%{name}"}
+
+      assert {:error, _} = Message.cast_input("{{Hello %{ first_name }!}}", [])
+    end
+
+    test "does not take a percent sign before an MF2 variable for one" do
+      assert Message.cast_input("Save %{$percent}", []) == {:ok, "Save %{$percent}"}
+      assert Message.cast_input("100% {$name}", []) == {:ok, "100% {$name}"}
+    end
+
+    test "warns and accepts with :warn" do
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert Message.cast_input("Hello %{name}", legacy_placeholders: :warn) ==
+                   {:ok, "Hello %{name}"}
+        end)
+
+      assert log =~ "legacy placeholder %{name}"
+    end
+
+    test "accepts silently with :allow" do
+      assert Message.cast_input("Hello %{name}", legacy_placeholders: :allow) ==
+               {:ok, "Hello %{name}"}
+    end
+
+    test "defaults to :reject when the constraints are initialised" do
+      assert {:ok, constraints} = Ash.Type.init(Message, [])
+      assert constraints[:legacy_placeholders] == :reject
+      assert {:error, _} = Ash.Type.init(Message, legacy_placeholders: :maybe)
+    end
+
+    test "loads a stored legacy placeholder as it is" do
+      assert Message.cast_stored("Hello %{name}", []) == {:ok, "Hello %{name}"}
+    end
+  end
+
   describe "on a resource" do
     test "stores a valid message" do
       profile =
@@ -95,6 +136,16 @@ defmodule AshLocalize.Types.MessageTest do
       assert error.field == :greeting
       assert error.message == "is not a valid MF2 message: %{detail}"
       assert error.vars[:detail] =~ "Could not parse"
+    end
+
+    test "fails the action naming a legacy placeholder" do
+      assert {:error, error} =
+               Profile
+               |> Ash.Changeset.for_create(:create, %{greeting: "Hello %{name}"})
+               |> Ash.create()
+
+      assert Exception.message(error) =~
+               ~s|uses the legacy placeholder "%{name}"; write a variable as {$name}|
     end
   end
 end

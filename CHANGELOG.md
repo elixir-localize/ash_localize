@@ -94,6 +94,12 @@ All notable changes to this project are documented here.
   and parsed on cast, so a message with a syntax or data-model error fails the
   action with `"is not a valid MF2 message: %{detail}"`.
 
+- `:legacy_placeholders` constraint on `AshLocalize.Types.Message` — refuses a
+  Gettext `%{name}` placeholder, which MF2 reads as text; `:warn` or `:allow` accept it.
+
+- `AshLocalize.Calculations.FormatMessage` — formats a stored MF2 message in the
+  active locale, binding variables from record fields and a `bindings` argument.
+
 - `AshLocalize.Types.Duration` — a `Localize.Duration` stored in a PostgreSQL
   `interval`, so a month stays a month. Defined when `localize_sql` and Postgrex
   are dependencies; durations that store the same interval are equal.

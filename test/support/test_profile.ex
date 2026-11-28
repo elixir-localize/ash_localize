@@ -61,6 +61,14 @@ defmodule AshLocalize.Test.Profile do
   calculations do
     calculate :formatted_price, :string, {AshLocalize.Calculations.FormatNumber, field: :price}
 
+    calculate :formatted_greeting,
+              :string,
+              {AshLocalize.Calculations.FormatMessage,
+               field: :greeting, bindings: [price: :price], bidi: :none} do
+      argument :locale, :string, allow_nil?: true
+      argument :bindings, :map, allow_nil?: true
+    end
+
     calculate :formatted_price_usd,
               :string,
               {AshLocalize.Calculations.FormatCurrency, field: :price, currency: "USD"}
