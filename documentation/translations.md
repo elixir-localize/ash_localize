@@ -393,7 +393,25 @@ A query that selects attributes explicitly must include it, or the record carrie
 reads the column itself, so it needs no such care, and is the better way to read a
 translated value in a query.
 
-## Step 7 — What runs where
+## Step 7 — Beside other extensions
+
+The extension adds its attribute and calculations in a Spark transformer that runs
+after Ash adds `belongs_to` attributes and before Ash caches the attributes and
+defaults the accepted inputs. Extensions that add attributes of their own sit beside it:
+
+* **AshPaperTrail** copies the resource's attributes into its version resource in a
+  transformer that runs after every other one, so the version resource has the
+  translations attribute, with its type and constraints.
+
+* **AshArchival** adds `archived_at` and hides archived rows, and the translations
+  attribute, the calculations and the write changes work on the rows it leaves.
+
+An extension that adds an attribute you want translated must run first: its
+transformer declares `before?(AshLocalize.Translations.Transformers.AddTranslations)`.
+Without that, Spark orders the two by chance, and an attribute added afterwards is
+reported as one the resource does not define.
+
+## Step 8 — What runs where
 
 | Feature | AshPostgres | Other data layers |
 |---|---|---|

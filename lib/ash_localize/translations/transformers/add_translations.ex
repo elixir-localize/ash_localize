@@ -17,7 +17,9 @@ if Code.ensure_loaded?(Localize.Translate) do
     attributes and default the accepted inputs, so the added attribute is treated as one
     the resource declared. An
     attribute named in `translates` that the resource does not define is left out here
-    and reported by `AshLocalize.Translations.Verifiers.VerifyTranslations`.
+    and reported by `AshLocalize.Translations.Verifiers.VerifyTranslations`. Another
+    extension's transformer that adds an attribute to translate must declare
+    `before?/1` for this one, or Spark orders the two by chance.
 
     """
 
